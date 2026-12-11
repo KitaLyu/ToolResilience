@@ -28,7 +28,7 @@ where things are.
    cp .env.example .env
    ```
 
-   Open `.env` and fill in `OPENROUTER_API_KEY`. The file is gitignored. Do not
+   Open `.env` and fill in `DEEPSEEK_API_KEY`. The file is gitignored. Do not
    commit it.
 
 
@@ -108,18 +108,24 @@ All model calls go through `cs329z_hw1.llm.LM`: a list of
 ```python
 from cs329z_hw1.llm import LM
 
-lm = LM()            # the grading model, openai/gpt-6-luna
-judge = LM("judge")  # the evaluation's judge model, openai/gpt-6-sol
+lm = LM()            # local agent model, deepseek-flash
+judge = LM("judge")  # local judge model, deepseek-v4-pro
 text = lm([{"role": "user", "content": "Say hello."}])
 ```
 
+This checkout uses the DeepSeek API for local runs with thinking disabled.
+The agent and simulated user default to `deepseek-flash`, and the judge
+defaults to `deepseek-v4-pro`. These model choices apply to local
+self-evaluation. Course grading uses its own copy of the wrapper.
+
 The wrapper does three things:
 
-- **Cache.** Each reply is stored under `.lm_cache/`, keyed on the model,
+- **Cache.** Each reply is stored under `.lm_cache/deepseek/`, keyed on the model,
   the sampling settings and the exact messages. Repeating an identical call
   returns the stored reply and costs nothing.
 - **Ledger.** Each call that reaches the provider is appended to
-  `.lm_cache/ledger.jsonl` with its token counts and cost. Print the totals
+  `.lm_cache/deepseek/ledger.jsonl` with token counts and the estimated cost
+  at DeepSeek's peak USD rates. Print the totals
   by model and by tag (the test suite tags each call with the test name)
   with:
 
@@ -127,14 +133,11 @@ The wrapper does three things:
   uv run python -m cs329z_hw1.llm
   ```
 
-- **Budget.** The key we issue you has a spending limit on our side, and
-  calls fail once it is reached. `CS329Z_BUDGET_USD` (in `.env` or the
-  environment) is a second limit you set for yourself: once the ledger
-  total reaches it, the wrapper raises `BudgetExceeded` instead of making
-  a call, so a runaway loop stops before the key does. Cached replies are
-  still returned.
+- **Budget.** Set `CS329Z_BUDGET_USD` in `.env` or the environment. Once the
+  estimated total reaches it, the wrapper raises `BudgetExceeded` before
+  starting a new call. Cached replies can still be returned.
 
-Deleting `.lm_cache/` deletes both the cache and the ledger.
+The DeepSeek cache and ledger are both under `.lm_cache/deepseek/` by default.
 
 ## How to work a problem
 

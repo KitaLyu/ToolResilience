@@ -117,10 +117,10 @@ def format_table(records: Sequence[ConversationRecord], verbose: bool = False) -
     lines.append(
         f"Successful conversations: {successes} of {n} "
         f"(full credit at this size needs {required_successes(n)}). "
-        f"New spending: ${cost:.4f}."
+        f"Estimated new cost: ${cost:.4f}."
     )
     lines.append(
-        "\"new USD\" is what this run added to your bill. A conversation whose model calls were all in the "
+        "\"new USD\" estimates the cost of new DeepSeek calls at peak rates. A conversation whose model calls were all in the "
         "cache shows 0.0000: it was replayed from the cache. Any change to your agent's prompt or tool descriptions "
         "changes its model calls, so the conversation runs again and is charged."
     )

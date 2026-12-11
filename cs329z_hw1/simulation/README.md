@@ -25,9 +25,8 @@ agent's transcript, the check results and the judge's full reply. The
 persona's memory directory, as your agent left it at the end of the
 conversation, is copied to `runs/sim-<time>/<persona id>.memory/`.
 
-The "new USD" column is what this run added to your bill. A conversation
-whose model calls were all in the cache shows 0.0000: it was replayed from
-the cache. A change to your agent's system prompt or to a tool description
+The "new USD" column estimates the cost of new DeepSeek calls at peak rates.
+A conversation whose model calls all hit the local cache shows 0.0000. A change to your agent's system prompt or to a tool description
 changes the first message of every agent call, so every conversation runs
 again and is charged.
 
