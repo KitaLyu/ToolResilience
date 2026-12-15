@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from cs329z_hw1.agent.cardinal_tools import session_tools
 from cs329z_hw1.agent.tool_protocol import parse_response, render_tools
 from cs329z_hw1.agent.tool_registry import ToolRegistry
 from cs329z_hw1.llm import OutputTruncated
@@ -57,9 +58,7 @@ class AgentSession:
         self.aux_lm = config.aux_lm if config.aux_lm is not None else lm
         self.config = config
         self.mode = config.mode
-        if tools is None:
-            raise NotImplementedError("The default Cardinal toolset is introduced in section 5.4.")
-        self.registry = ToolRegistry(tools)
+        self.registry = ToolRegistry(session_tools(tools, config, self.aux_lm))
         prompt = _SYSTEM_PROMPT + "\n" + render_tools(self.registry.schemas())
         self.messages: list[Message] = [{"role": "system", "content": prompt}]
         self.transcript: list[dict] = []
