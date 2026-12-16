@@ -6,6 +6,7 @@ import json
 from functools import cached_property
 
 from cs329z_hw1 import data
+from cs329z_hw1.agent.terminal import terminal_spec
 from cs329z_hw1.cardinal import cardinal_spec
 from cs329z_hw1.pipelines.bm25 import BM25Index, build_bm25_index, search_bm25
 from cs329z_hw1.pipelines.daily_digest import generate_daily_digest
@@ -114,7 +115,7 @@ def session_tools(
                 "or continue at end_line + 1. Read only when excerpts are insufficient.",
                 docs.read_doc,
             ),
-            _pending_tool("run_terminal", "Run a terminal command."),
+            terminal_spec(config),
         ]
     else:
         selected = tools.copy()

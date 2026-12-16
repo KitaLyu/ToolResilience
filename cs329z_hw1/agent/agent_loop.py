@@ -17,6 +17,7 @@ from cs329z_hw1.types import (
     ParsedResponse,
     StopReason,
     ToolCall,
+    ToolResult,
     ToolSpec,
 )
 
@@ -58,7 +59,9 @@ class AgentSession:
         self.aux_lm = config.aux_lm if config.aux_lm is not None else lm
         self.config = config
         self.mode = config.mode
-        self.registry = ToolRegistry(session_tools(tools, config, self.aux_lm))
+        specs = session_tools(tools, config, self.aux_lm)
+        self.registry = ToolRegistry(specs)
+        self._writes = {spec.name for spec in specs if not spec.read_only}
         prompt = _SYSTEM_PROMPT + "\n" + render_tools(self.registry.schemas())
         self.messages: list[Message] = [{"role": "system", "content": prompt}]
         self.transcript: list[dict] = []
@@ -76,6 +79,18 @@ class AgentSession:
         self.transcript.append({"type": "error", "content": error})
         self.messages.append({"role": "user", "content": f"Protocol error: {error}"})
 
+    def _dispatch(self, call: ToolCall) -> ToolResult:
+        if self.mode == "confirm" and call.name in self._writes:
+            rejection = self.registry.validate(call.name, call.args)
+            if rejection is not None:
+                return rejection
+            if self.config.user is None:
+                return ToolResult("denied", "No user is available to approve this action.")
+            approval = self.config.user.approve(call)
+            if not approval.approved:
+                return ToolResult("denied", approval.reason or "The user declined this action.")
+        return self.registry.execute(call.name, call.args)
+
     def _execute(self, call: ToolCall) -> bool:
         """Log the call and feed back its result. Return whether the call was malformed."""
         # Preserve the original arguments even if the tool mutates a nested value.
@@ -85,7 +100,7 @@ class AgentSession:
         except RecursionError:
             self._record_error("Tool arguments are nested too deeply. Simplify the call.")
             return True
-        result = self.registry.execute(call.name, call.args)
+        result = self._dispatch(call)
         self.transcript.append({
             "type": "tool_result",
             "name": call.name,
