@@ -27,6 +27,7 @@ def render_tools(schemas: list[dict]) -> str:
 To call a tool, write one line in this format:
 {example}
 
+Never use DSML, XML tags, native function calls, or any other tool call format.
 Start the line with {_CALL_PREFIX} and put the entire JSON object on that line.
 Do not wrap it in Markdown or add text to the call line. Use the exact name of
 a registered tool. The args object must follow that tool's parameters schema.

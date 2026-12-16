@@ -1,4 +1,4 @@
-"""Assemble the Cardinal tools and keep email indexes local to a session."""
+"""Assemble the Cardinal tools and keep retrieval indexes local to a session."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from cs329z_hw1 import data
 from cs329z_hw1.cardinal import cardinal_spec
 from cs329z_hw1.pipelines.bm25 import BM25Index, build_bm25_index, search_bm25
 from cs329z_hw1.pipelines.daily_digest import generate_daily_digest
+from cs329z_hw1.pipelines.doc_search import DocIndex, build_doc_index, read_doc, search_docs
 from cs329z_hw1.pipelines.email_qa import answer_email_question
 from cs329z_hw1.types import AgentConfig, Email, LMCallable, ToolSpec
 
@@ -53,6 +54,28 @@ class EmailTools:
         return generate_daily_digest(data.emails_on(date), self.aux_lm)
 
 
+class DocumentTools:
+    @cached_property
+    def index(self) -> DocIndex:
+        return build_doc_index(data.load_docs())
+
+    def search_docs(self, query: str, k: int = 5) -> str:
+        hits = search_docs(self.index, query, k)
+        return "\n\n".join(
+            f"{hit['doc_id']} lines {hit['start_line']}-{hit['end_line']} | {hit['title']}\n"
+            f"{hit['snippet']}"
+            for hit in hits
+        ) or "No matching documents."
+
+    def read_doc(self, doc_id: str, start_line: int = 1) -> str:
+        # Shorter tool windows leave room for follow-up searches and updated policies.
+        window = read_doc(self.index, doc_id, start_line, limit=600)
+        return (
+            f"{doc_id} lines {start_line}-{window['end_line']} of {window['total_lines']}\n"
+            f"{window['text']}"
+        )
+
+
 def _pending_tool(name: str, description: str) -> ToolSpec:
     def unavailable(**kwargs) -> str:
         raise NotImplementedError(f"{name} is unavailable in this session.")
@@ -66,6 +89,7 @@ def session_tools(
     """Use the default set only for None. Preserve an explicit list, including []."""
     if tools is None:
         mail = EmailTools(aux_lm)
+        docs = DocumentTools()
         selected = [
             cardinal_spec(
                 "search_emails",
@@ -77,8 +101,19 @@ def session_tools(
                 "email_qa", "Answer a question using the archive and cite supporting email IDs.", mail.email_qa
             ),
             cardinal_spec("daily_digest", "Summarize emails for one UTC date (YYYY-MM-DD).", mail.daily_digest),
-            _pending_tool("search_docs", "Search company documents."),
-            _pending_tool("read_doc", "Read a company document."),
+            cardinal_spec(
+                "search_docs",
+                "Search company policies, announcements and technical docs by keywords. "
+                "Returns ranked excerpts with doc_id and line ranges. For current policy, "
+                "check effective dates and newer announcements that may supersede older rules.",
+                docs.search_docs,
+            ),
+            cardinal_spec(
+                "read_doc",
+                "Read a company document from a 1-based start_line. Use a search hit's line "
+                "or continue at end_line + 1. Read only when excerpts are insufficient.",
+                docs.read_doc,
+            ),
             _pending_tool("run_terminal", "Run a terminal command."),
         ]
     else:
