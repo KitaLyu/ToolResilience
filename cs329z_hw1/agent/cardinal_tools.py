@@ -6,6 +6,7 @@ import json
 from functools import cached_property
 
 from cs329z_hw1 import data
+from cs329z_hw1.agent.memory import MemoryStore
 from cs329z_hw1.agent.terminal import terminal_spec
 from cs329z_hw1.cardinal import cardinal_spec
 from cs329z_hw1.pipelines.bm25 import BM25Index, build_bm25_index, search_bm25
@@ -85,7 +86,7 @@ def _pending_tool(name: str, description: str) -> ToolSpec:
 
 
 def session_tools(
-    tools: list[ToolSpec] | None, config: AgentConfig, aux_lm: LMCallable
+    tools: list[ToolSpec] | None, config: AgentConfig, aux_lm: LMCallable, memory: MemoryStore | None
 ) -> list[ToolSpec]:
     """Use the default set only for None. Preserve an explicit list, including []."""
     if tools is None:
@@ -121,7 +122,12 @@ def session_tools(
         selected = tools.copy()
 
     names = {tool.name for tool in selected}
-    if tools is None or config.memory_dir is not None:
+    if memory is not None:
+        if "remember" not in names:
+            selected.append(cardinal_spec("remember", "Save a user fact for future sessions.", memory.remember))
+        if "recall" not in names:
+            selected.append(cardinal_spec("recall", "Search saved facts by keywords.", memory.recall))
+    elif tools is None:
         if "remember" not in names:
             selected.append(_pending_tool("remember", "Save a fact."))
         if "recall" not in names:
