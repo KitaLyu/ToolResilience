@@ -5,6 +5,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from cs329z_hw1.agent.cardinal_tools import session_tools
+from cs329z_hw1.agent.compaction import ConversationContext
 from cs329z_hw1.agent.tool_protocol import parse_response, render_tools
 from cs329z_hw1.agent.tool_registry import ToolRegistry
 from cs329z_hw1.llm import OutputTruncated
@@ -63,8 +64,12 @@ class AgentSession:
         self.registry = ToolRegistry(specs)
         self._writes = {spec.name for spec in specs if not spec.read_only}
         prompt = _SYSTEM_PROMPT + "\n" + render_tools(self.registry.schemas())
-        self.messages: list[Message] = [{"role": "system", "content": prompt}]
+        self.context = ConversationContext(prompt, config.context_budget, self.aux_lm)
         self.transcript: list[dict] = []
+
+    @property
+    def messages(self) -> list[Message]:
+        return self.context.messages()
 
     def set_mode(self, mode: str) -> None:
         if mode not in ("auto", "confirm"):
@@ -72,12 +77,12 @@ class AgentSession:
         self.mode = mode
 
     def _record_message(self, role: str, content: str) -> None:
-        self.messages.append({"role": role, "content": content})
+        self.context.append(role, content)
         self.transcript.append({"type": role, "content": content})
 
     def _record_error(self, error: str) -> None:
-        self.transcript.append({"type": "error", "content": error})
-        self.messages.append({"role": "user", "content": f"Protocol error: {error}"})
+        shown = self.context.feedback("Protocol error: ", error)
+        self.transcript.append({"type": "error", "content": shown})
 
     def _dispatch(self, call: ToolCall) -> ToolResult:
         if self.mode == "confirm" and call.name in self._writes:
@@ -101,14 +106,14 @@ class AgentSession:
             self._record_error("Tool arguments are nested too deeply. Simplify the call.")
             return True
         result = self._dispatch(call)
+        prefix = f"Tool result ({call.name}, {result.status}):\n"
+        shown = self.context.feedback(prefix, result.content, tool=True)
         self.transcript.append({
             "type": "tool_result",
             "name": call.name,
             "status": result.status,
-            "content": result.content,
+            "content": shown,
         })
-        feedback = f"Tool result ({call.name}, {result.status}):\n{result.content}"
-        self.messages.append({"role": "user", "content": feedback})
         return result.status in ("unknown_tool", "invalid_args")
 
     def _finish(self, status: StopReason, text: str) -> AgentResult:
@@ -125,9 +130,12 @@ class AgentSession:
             if tokens >= self.config.token_budget:
                 return self._finish("token_budget", "The token budget was exhausted.")
 
-            tokens += count_message_tokens(self.messages)
+            messages = self.context.prepare()
+            if not messages:
+                return self._finish("token_budget", "The request exceeds the available context window.")
+            tokens += count_message_tokens(messages)
             try:
-                reply = self.lm(self.messages.copy())
+                reply = self.lm(messages)
             except OutputTruncated as exc:
                 reply = exc.text
                 parsed = ParsedResponse(text=reply, error="Output truncated. Try a shorter reply.")
