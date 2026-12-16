@@ -5,7 +5,9 @@
 This builds one session with ``cs329z_hw1.adapters.run_agent_session(LM(), None,
 config)``, so it runs your full Cardinal toolset on the grading model.
 You are the user: in confirm mode you are asked to approve
-tool calls, and ``ask_user`` questions are put to you. Type ``exit`` or
+tool calls, and ``ask_user`` questions are put to you. Between requests, use
+``/mode`` to check the mode or ``/mode auto`` and ``/mode confirm`` to switch.
+Type ``exit`` or
 press Ctrl-D to leave.
 
 Every conversation is saved when it ends, as ``runs/chat-<timestamp>.json``
@@ -47,6 +49,7 @@ def main() -> None:
     lm = LM(tag="chat")
     session = adapters.run_agent_session(lm, None, config)
     print(f"Cardinal Agent ({args.mode} mode, memory in {args.memory_dir}). Type exit to leave.")
+    print("Use /mode to check the mode, /mode auto or /mode confirm to switch.")
     started = time.strftime("%Y%m%d-%H%M%S")
     turns: list[dict] = []
     while True:
@@ -59,10 +62,20 @@ def main() -> None:
             break
         if not message:
             continue
+        parts = message.split()
+        if parts[0].lower() == "/mode":
+            if len(parts) == 1:
+                print(f"Current mode: {session.mode}")
+            elif len(parts) == 2 and parts[1].lower() in ("auto", "confirm"):
+                session.set_mode(parts[1].lower())
+                print(f"Switched to {session.mode} mode.")
+            else:
+                print("Usage: /mode [auto|confirm]")
+            continue
         result = session.send(message)
         note = "" if result.status == "done" else f" [stopped: {result.status}]"
         print(f"\nagent{note}> {result.text}")
-        turns.append({"user": message, "agent": result.text, "status": result.status})
+        turns.append({"user": message, "agent": result.text, "status": result.status, "mode": session.mode})
 
     if turns:
         args.out.mkdir(parents=True, exist_ok=True)

@@ -148,6 +148,13 @@ class AgentSession:
             if tokens >= self.config.token_budget:
                 return self._finish("token_budget", "The token budget was exhausted.")
 
+            if self.config.user is not None:
+                steering = self.config.user.pending_message()
+                if steering is not None:
+                    # Keep the original send boundary for context compaction.
+                    self.context.append("steering", steering)
+                    self.transcript.append({"type": "user", "content": steering})
+
             messages = self.context.prepare()
             if not messages:
                 return self._finish("token_budget", "The request exceeds the available context window.")
