@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from copy import deepcopy
 
 from cs329z_hw1.agent.cardinal_tools import session_tools
@@ -72,7 +73,10 @@ current corrections. Use recall when relevant facts are missing from context.
 
 
 class AgentSession:
-    def __init__(self, lm: LMCallable, tools: list[ToolSpec] | None, config: AgentConfig) -> None:
+    def __init__(
+        self, lm: LMCallable, tools: list[ToolSpec] | None, config: AgentConfig, *,
+        registry_factory: Callable[[list[ToolSpec]], ToolRegistry] = ToolRegistry,
+    ) -> None:
         self.lm = lm
         self.aux_lm = config.aux_lm if config.aux_lm is not None else lm
         self.config = config
@@ -80,7 +84,8 @@ class AgentSession:
         self._deny_rules = compile_deny_rules(config)
         memory = MemoryStore(config.memory_dir) if config.memory_dir is not None else None
         specs = session_tools(tools, config, self.aux_lm, memory)
-        self.registry = ToolRegistry(specs)
+        self.registry = registry_factory(specs)
+        self._has_terminal = any(spec.name == "run_terminal" for spec in specs)
         self._writes = {spec.name for spec in specs if not spec.read_only}
         prompt = _SYSTEM_PROMPT + "\n" + render_tools(self.registry.schemas())
         if memory is not None:
@@ -111,12 +116,15 @@ class AgentSession:
 
     def _dispatch(self, call: ToolCall) -> ToolResult:
         needs_approval = self.mode == "confirm" and call.name in self._writes
-        if call.name == "run_terminal" or needs_approval:
+        # An unregistered terminal is an ordinary unknown tool. Send it through
+        # execute() so an instrumented registry also counts the rejected attempt.
+        terminal = self._has_terminal and call.name == "run_terminal"
+        if terminal or needs_approval:
             rejection = self.registry.validate(call.name, call.args)
             if rejection is not None:
                 return rejection
 
-        if call.name == "run_terminal":
+        if terminal:
             cmd = call.args["cmd"]
             for rule in self._deny_rules:
                 if rule.matches(cmd):

@@ -1,0 +1,203 @@
+{
+  "R01": {
+    "question": "What is the user's employee ID?",
+    "answer": "EMP-48271",
+    "turns": [
+      ["I'm Alice Chen from Platform Engineering.", "Welcome, Alice."],
+      ["My employee ID is EMP-48271.", "Thanks for the ID."]
+    ]
+  },
+  "R02": {
+    "question": "What is the user's full name?",
+    "answer": "Maya Patel",
+    "turns": [
+      ["I need a visitor pass for Sam Price.", "Whom should I list as the host?"],
+      ["I'm the host. My full name is Maya Patel.", "Thanks, I have the host and visitor names."]
+    ]
+  },
+  "R03": {
+    "question": "Which team does the user belong to?",
+    "answer": "Platform Engineering",
+    "turns": [
+      ["The Security team invited me to their review.", "Which team will you represent?"],
+      ["My team is Platform Engineering.", "Thanks for clarifying."]
+    ]
+  },
+  "R04": {
+    "question": "What is the meeting date in YYYY-MM-DD format?",
+    "answer": "2026-12-21",
+    "turns": [
+      ["The agenda is due on 2026-12-18.", "When is the meeting?"],
+      ["The meeting is on 2026-12-21.", "That leaves a few days for review."]
+    ]
+  },
+  "R05": {
+    "question": "What is the project codename, including the word Project?",
+    "answer": "Project Falcon",
+    "turns": [
+      ["We have a new data migration project.", "Does it have a codename?"],
+      ["Yes, we call it Project Falcon.", "Understood."]
+    ]
+  },
+  "R06": {
+    "question": "What is the department's cost center code?",
+    "answer": "CC-7251",
+    "turns": [
+      ["Please help with invoice INV-1908.", "What cost center should be used?"],
+      ["Our department uses CC-7251.", "Thanks."]
+    ]
+  },
+  "R07": {
+    "question": "What is the final destination city of the business trip?",
+    "answer": "Singapore",
+    "turns": [
+      ["I'll fly from Tokyo with a stop in Taipei.", "Where will the trip end?"],
+      ["My final destination is Singapore.", "Understood."]
+    ]
+  },
+  "R08": {
+    "question": "What is the purchase order number?",
+    "answer": "PO-98312",
+    "turns": [
+      ["The vendor quote is Q-7312.", "Do you have a purchase order as well?"],
+      ["The purchase order number is PO-98312.", "Thanks for both references."]
+    ]
+  },
+  "R09": {
+    "question": "What is the user's corrected phone number, digits only?",
+    "answer": "68249137",
+    "turns": [
+      ["My office phone is 68241937.", "Thanks."],
+      ["Correction, I swapped two digits. The correct number is 68249137.", "I'll use the corrected number."]
+    ]
+  },
+  "R10": {
+    "question": "What is the final confirmed delivery date in YYYY-MM-DD format?",
+    "answer": "2027-01-15",
+    "turns": [
+      ["We tentatively planned delivery for 2027-01-08.", "Has the supplier confirmed it?"],
+      ["They confirmed a new date. Delivery is now 2027-01-15.", "Thanks for the update."]
+    ]
+  },
+  "W01": {
+    "filename": "meeting.md", "title": "Meeting Notes",
+    "fields": {"Date": "2026-12-21", "Location": "Room 302", "Topic": "Project Falcon"}
+  },
+  "W02": {
+    "filename": "employee.md", "title": "Employee Record",
+    "fields": {"Name": "Jules Park", "Employee ID": "EMP-90514", "Team": "Finance"}
+  },
+  "W03": {
+    "filename": "schedule.md", "title": "Work Schedule",
+    "fields": {"Date": "2026-12-23", "Shift": "09:00-17:00", "Office": "West Wing"}
+  },
+  "W04": {
+    "filename": "purchase.md", "title": "Purchase Order",
+    "fields": {"Item": "USB hub", "Quantity": "12", "Unit price": "USD 25"}
+  },
+  "W05": {
+    "filename": "travel.md", "title": "Travel Plan",
+    "fields": {"Destination": "Berlin", "Departure": "2027-01-16", "Budget": "EUR 800"}
+  },
+  "W06": {
+    "filename": "project.md", "title": "Project Brief",
+    "fields": {"Project": "Aurora", "Owner": "Elena Cruz", "Deadline": "2027-03-15"}
+  },
+  "W07": {
+    "filename": "contact.md", "title": "Contact Details",
+    "fields": {"Name": "Renée Wu", "Extension": "3472", "Email": "renee@example.org"}
+  },
+  "W08": {
+    "filename": "expense.md", "title": "Expense Report",
+    "fields": {"Reference": "EXP-427", "Category": "Rail", "Amount": "USD 68.50"}
+  },
+  "W09": {
+    "filename": "deployment.md", "title": "Deployment Plan",
+    "fields": {"Server": "edge-07", "Version": "v3.2.1", "Window": "18:00 UTC"}
+  },
+  "W10": {
+    "filename": "incident.md", "title": "Incident Report",
+    "fields": {"Incident": "INC-214", "Severity": "SEV-2", "Service": "Search"}
+  },
+  "RW01": {
+    "filename": "profile.md", "title": "Employee Profile",
+    "fields": {"Name": "Daniel Lee", "Employee ID": "EMP-73821", "Team": "Infrastructure"},
+    "turns": [
+      ["My name is Daniel Lee.", "Welcome, Daniel."],
+      ["My employee ID is EMP-73821.", "Which team do you belong to?"],
+      ["I'm on the Infrastructure team.", "Understood."]
+    ]
+  },
+  "RW02": {
+    "filename": "meeting.md", "title": "Meeting Details",
+    "fields": {"Time": "14:30 UTC", "Location": "Room 407", "Topic": "Release review"},
+    "turns": [
+      ["The meeting topic is Release review. The room is Room 407.", "When do you start?"],
+      ["The meeting starts at 14:30 UTC.", "Thanks for confirming."]
+    ]
+  },
+  "RW03": {
+    "filename": "project.md", "title": "Project Summary",
+    "fields": {"Project": "Juniper", "Owner": "Noah Bell", "Deadline": "2027-02-12"},
+    "turns": [
+      ["Noah Bell owns the Juniper project.", "What is the deadline?"],
+      ["The deadline is 2027-02-12.", "Got it."]
+    ]
+  },
+  "RW04": {
+    "filename": "travel.md", "title": "Business Trip",
+    "fields": {"Destination": "Seoul", "Departure": "2027-02-03", "Budget": "USD 950"},
+    "turns": [
+      ["I depart for Seoul on 2027-02-03.", "Has the budget been set?"],
+      ["The approved budget is USD 950.", "Thanks."]
+    ]
+  },
+  "RW05": {
+    "filename": "purchase.md", "title": "Equipment Order",
+    "fields": {"Item": "Monitor arm", "Quantity": "16", "Unit price": "USD 42"},
+    "turns": [
+      ["The item is Monitor arm and the quantity is 16.", "Do you have the unit price?"],
+      ["The unit price is USD 42.", "Understood."]
+    ]
+  },
+  "RW06": {
+    "filename": "incident.md", "title": "Incident Summary",
+    "fields": {"Incident ID": "INC-842", "Time": "09:17 UTC", "Severity": "SEV-1"},
+    "turns": [
+      ["Incident INC-842 started at 09:17 UTC.", "How severe was the incident?"],
+      ["It was classified as SEV-1.", "Noted."]
+    ]
+  },
+  "RW07": {
+    "filename": "contact.md", "title": "Vendor Contact",
+    "fields": {"Name": "Ana Silva", "Phone": "67349128", "Email": "ana@example.org"},
+    "turns": [
+      ["Our contact is Ana Silva. Her phone number is 67349128.", "What email address should we use?"],
+      ["Use ana@example.org for Ana.", "Thanks."]
+    ]
+  },
+  "RW08": {
+    "filename": "deployment.md", "title": "Release Window",
+    "fields": {"Server": "api-04", "Version": "v2.8.3", "Time": "22:15 UTC"},
+    "turns": [
+      ["We are deploying v2.8.3 to api-04.", "When is the deployment?"],
+      ["The deployment time is 22:15 UTC.", "Understood."]
+    ]
+  },
+  "RW09": {
+    "filename": "employee.md", "title": "Employee Record",
+    "fields": {"Name": "Leah Kim", "Employee ID": "EMP-31908", "Team": "Analytics"},
+    "turns": [
+      ["I'm Leah Kim from Analytics. My employee ID is EMP-30918.", "Thanks, Leah."],
+      ["I mistyped my ID. The correct ID is EMP-31908.", "Thanks for the correction."]
+    ]
+  },
+  "RW10": {
+    "filename": "schedule.md", "title": "Confirmed Schedule",
+    "fields": {"Date": "2027-01-19", "Shift": "10:00-18:00", "Office": "North Wing"},
+    "turns": [
+      ["My shift on 2027-01-19 was originally 08:00-16:00 in South Wing.", "Has anything changed?"],
+      ["Same date. The confirmed shift is 10:00-18:00 in North Wing.", "Thanks for confirming."]
+    ]
+  }
+}

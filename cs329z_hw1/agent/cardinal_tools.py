@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from functools import cached_property
+from pathlib import Path
 
 from cs329z_hw1 import data
 from cs329z_hw1.agent.chat_history import ChatHistory
@@ -67,6 +68,9 @@ _DOC_FILENAME = (
 
 
 class DocumentTools:
+    def __init__(self, *, write_dir: Path | None = None) -> None:
+        self.write_dir = data.DOCS_DIR if write_dir is None else write_dir
+
     @cached_property
     def index(self) -> DocIndex:
         return build_doc_index(data.load_docs())
@@ -90,7 +94,7 @@ class DocumentTools:
     def write_doc(self, filename: str, content: str) -> str:
         if not re.fullmatch(_DOC_FILENAME, filename) or not content.strip():
             raise ValueError("Expected a plain .md filename and non-empty Markdown.")
-        path = data.DOCS_DIR / filename
+        path = self.write_dir / filename
         payload = content.encode("utf-8")
         try:
             with path.open("xb") as file:
