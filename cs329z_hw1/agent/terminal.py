@@ -1,5 +1,8 @@
 """Run commands only through the course sandbox and bound the model's observation."""
 
+import re
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -7,6 +10,43 @@ from cs329z_hw1 import sandbox
 from cs329z_hw1.cardinal import cardinal_spec
 from cs329z_hw1.tokens import CHARS_PER_TOKEN
 from cs329z_hw1.types import AgentConfig, ToolSpec
+
+
+_WINDOWS = sys.platform == "win32"
+# Scan the entire command, including literal commands inside scripts. These
+# checks supplement the sandbox allowlist and cannot interpret arbitrary code.
+WINDOWS_DENY_RULES = (
+    r"(?i)\b(?:shutdown|reboot|poweroff|logoff|tsshutdn|psshutdown|"
+    r"stop-computer|restart-computer|suspend-computer|"
+    r"exitwindowsex|initiatesystemshutdown(?:ex)?[aw]?|setsuspendstate|"
+    r"win32shutdown(?:tracker)?|diskpart|clear-disk|initialize-disk|"
+    r"format-volume|format\.com|remove-partition|bcdedit|bootrec)\b"
+    r"|\bformat(?:\.exe)?\s+(?:[a-z]:|/)",
+)
+
+
+@dataclass(frozen=True)
+class DenyRule:
+    pattern: re.Pattern[str]
+    reason: str = "A configured safety rule prohibits this command."
+    check_unquoted: bool = False
+
+    def matches(self, cmd: str) -> bool:
+        if self.pattern.search(cmd):
+            return True
+        # Custom regexes must see only the original command.
+        return self.check_unquoted and self.pattern.search(cmd.replace('"', "").replace("'", "")) is not None
+
+
+def compile_deny_rules(config: AgentConfig) -> tuple[DenyRule, ...]:
+    rules = []
+    if _WINDOWS:
+        rules.extend(
+            DenyRule(re.compile(pattern), "Windows safety policy blocks this system operation.", check_unquoted=True)
+            for pattern in WINDOWS_DENY_RULES
+        )
+    rules.extend(DenyRule(re.compile(pattern)) for pattern in config.deny_rules)
+    return tuple(rules)
 
 
 _DESCRIPTION = (
