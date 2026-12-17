@@ -6,9 +6,8 @@ This builds one session with ``cs329z_hw1.adapters.run_agent_session(LM(), None,
 config)``, so it runs your full Cardinal toolset on the grading model.
 You are the user: in confirm mode you are asked to approve
 tool calls, and ``ask_user`` questions are put to you. Between requests, use
-``/mode`` to check the mode or ``/mode auto`` and ``/mode confirm`` to switch.
-Type ``exit`` or
-press Ctrl-D to leave.
+``/help`` to list commands and ``/context`` to check context usage.
+Type ``exit`` or press Ctrl-D to leave.
 
 Every conversation is saved when it ends, as ``runs/chat-<timestamp>.json``
 (or under --out): the full transcript of events, plus what you typed and what
@@ -27,8 +26,18 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so `cs329z_hw1.adapters` imports from any directory
 
 from cs329z_hw1.llm import LM
+from cs329z_hw1.tokens import count_message_tokens
 from cs329z_hw1.types import AgentConfig
 from cs329z_hw1.user import ConsoleUser
+
+
+_HELP = """Chat commands
+  /help           List available commands.
+  /context        Show estimated context tokens used, limit and percentage.
+  /mode           Show the current approval mode.
+  /mode confirm   Ask before running terminal commands.
+  /mode auto      Skip approval prompts. Safety rules still apply.
+  exit, quit      End the session and save the conversation."""
 
 
 def main() -> None:
@@ -49,7 +58,7 @@ def main() -> None:
     lm = LM(tag="chat")
     session = adapters.run_agent_session(lm, None, config)
     print(f"Cardinal Agent ({args.mode} mode, memory in {args.memory_dir}). Type exit to leave.")
-    print("Use /mode to check the mode, /mode auto or /mode confirm to switch.")
+    print("Type /help for commands or /context for context usage.")
     started = time.strftime("%Y%m%d-%H%M%S")
     turns: list[dict] = []
     while True:
@@ -63,7 +72,19 @@ def main() -> None:
         if not message:
             continue
         parts = message.split()
-        if parts[0].lower() == "/mode":
+        command = parts[0].lower()
+        if command in ("/help", "/context"):
+            if len(parts) != 1:
+                print(f"Usage: {command}")
+            elif command == "/help":
+                print(_HELP)
+            else:
+                # Read the current snapshot without triggering compaction.
+                used = count_message_tokens(session.messages)
+                limit = config.context_budget
+                print(f"Context (estimated): {used:,} / {limit:,} tokens ({used / limit:.1%})")
+            continue
+        if command == "/mode":
             if len(parts) == 1:
                 print(f"Current mode: {session.mode}")
             elif len(parts) == 2 and parts[1].lower() in ("auto", "confirm"):
