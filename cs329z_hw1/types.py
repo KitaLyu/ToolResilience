@@ -140,6 +140,8 @@ class AgentConfig:
     workspace: Optional[Path] = None
     # Seconds a run_terminal command may run; pass it to sandbox.run_terminal.
     terminal_timeout: float = 10.0
+    # Local chat history is opt-in. Evaluations do not share chat records.
+    chat_dir: Optional[Path] = None
 
 
 # ------------------------------------------------------------- retrieval ---

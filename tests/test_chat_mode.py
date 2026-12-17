@@ -11,7 +11,8 @@ from cs329z_hw1.types import AgentConfig
 def test_help_and_context_are_local(monkeypatch, tmp_path, scripted, capsys):
     lm = scripted(["Hello!"])
     monkeypatch.setattr(lm, "usage", lambda: {}, raising=False)
-    monkeypatch.setattr(chat, "LM", lambda tag: lm)
+    aux = scripted(["Greeting"])
+    monkeypatch.setattr(chat, "LM", lambda tag: aux if tag == "chat/aux" else lm)
     monkeypatch.setattr(sys, "argv", ["chat", "--out", str(tmp_path), "--memory-dir", str(tmp_path)])
     inputs = iter(["/help", "/context", "Hi", "/CONTEXT", "/context", "quit"])
     monkeypatch.setattr("builtins.input", lambda prompt: next(inputs))
@@ -35,7 +36,8 @@ def test_help_and_context_are_local(monkeypatch, tmp_path, scripted, capsys):
 def test_mode_commands_preserve_session_and_skip_model(monkeypatch, tmp_path, scripted, capsys):
     lm = scripted(["First reply", "Second reply", "Third reply"])
     monkeypatch.setattr(lm, "usage", lambda: {}, raising=False)
-    monkeypatch.setattr(chat, "LM", lambda tag: lm)
+    aux = scripted(["Mode switching"])
+    monkeypatch.setattr(chat, "LM", lambda tag: aux if tag == "chat/aux" else lm)
     monkeypatch.setattr(sys, "argv", [
         "chat", "--out", str(tmp_path), "--memory-dir", str(tmp_path / "memory")
     ])

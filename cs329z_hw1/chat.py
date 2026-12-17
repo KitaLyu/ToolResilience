@@ -18,13 +18,13 @@ submit these files.
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))  # so `cs329z_hw1.adapters` imports from any directory
 
+from cs329z_hw1.agent.chat_history import ChatHistory, generate_title
 from cs329z_hw1.llm import LM
 from cs329z_hw1.tokens import count_message_tokens
 from cs329z_hw1.types import AgentConfig
@@ -53,6 +53,7 @@ def main() -> None:
         mode=args.mode,
         user=ConsoleUser(),
         memory_dir=args.memory_dir,
+        chat_dir=args.out,
         aux_lm=LM(tag="chat/aux"),
     )
     lm = LM(tag="chat")
@@ -99,17 +100,19 @@ def main() -> None:
         turns.append({"user": message, "agent": result.text, "status": result.status, "mode": session.mode})
 
     if turns:
-        args.out.mkdir(parents=True, exist_ok=True)
-        path = args.out / f"chat-{started}.json"
+        title = generate_title(turns, config.aux_lm)
         record = {
             "started": started,
+            "title": title,
             "mode": args.mode,
+            "final_mode": session.mode,
             "model": lm.model,
             "turns": turns,
             "transcript": session.transcript,
+            "context": session.context.to_dict(),
             "usage": {"agent": lm.usage(), "aux": config.aux_lm.usage()},
         }
-        path.write_text(json.dumps(record, indent=2, ensure_ascii=False, default=str), encoding="utf-8")
+        path = ChatHistory(args.out).save(record)
         print(f"Saved this conversation to {path}")
 
 

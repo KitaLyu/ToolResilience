@@ -6,6 +6,7 @@ import json
 from functools import cached_property
 
 from cs329z_hw1 import data
+from cs329z_hw1.agent.chat_history import ChatHistory
 from cs329z_hw1.agent.memory import MemoryStore
 from cs329z_hw1.agent.terminal import terminal_spec
 from cs329z_hw1.cardinal import cardinal_spec
@@ -118,6 +119,9 @@ def session_tools(
             ),
             terminal_spec(config),
         ]
+        chat_dir = getattr(config, "chat_dir", None)
+        if chat_dir is not None:
+            selected.extend(ChatHistory(chat_dir).tools())
     else:
         selected = tools.copy()
 

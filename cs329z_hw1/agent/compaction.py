@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from cs329z_hw1.llm import OutputTruncated
 from cs329z_hw1.tokens import CHARS_PER_TOKEN, MESSAGE_OVERHEAD, count_message_tokens, count_tokens
@@ -52,6 +52,28 @@ class ConversationContext:
         self.aux_lm = aux_lm
         self.history: list[Entry] = []
         self.request = Entry("user", "")
+
+    def to_dict(self) -> dict:
+        """Snapshot the working context without serializing the model client."""
+        return {
+            "version": 1,
+            "system": asdict(self.system),
+            "budget": self.budget,
+            "history": [asdict(entry) for entry in self.history],
+            "request_index": next((i for i, entry in enumerate(self.history) if entry is self.request), None),
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict, aux_lm: LMCallable) -> ConversationContext:
+        if data["version"] != 1:
+            raise ValueError("Unsupported context snapshot version.")
+        context = cls(data["system"]["content"], data["budget"], aux_lm)
+        context.system = Entry(**data["system"])
+        context.history = [Entry(**item) for item in data["history"]]
+        index = data["request_index"]
+        if index is not None:
+            context.request = context.history[index]
+        return context
 
     def append(self, kind: str, content: str) -> None:
         entry = Entry(kind, content)
