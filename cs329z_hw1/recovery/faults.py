@@ -28,10 +28,12 @@ class ToolError:
     reason: str | None = None
     retry_after: int | None = None
 
+    def payload(self) -> dict:
+        return {k: v for k, v in asdict(self).items() if v is not None}
+
     def as_result(self) -> ToolResult:
-        payload = {k: v for k, v in asdict(self).items() if v is not None}
         status = "invalid_args" if self.error_type == ErrorType.INVALID_ARGUMENT else "tool_error"
-        return ToolResult(status, json.dumps(payload, ensure_ascii=False))
+        return ToolResult(status, json.dumps(self.payload(), ensure_ascii=False))
 
 
 @dataclass(frozen=True)

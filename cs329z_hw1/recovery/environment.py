@@ -14,7 +14,10 @@ from cs329z_hw1.agent.tool_protocol import format_tool_call
 from cs329z_hw1.agent.tool_registry import ToolRegistry
 from cs329z_hw1.recovery.budget import Budget, BudgetExhausted, Limits
 from cs329z_hw1.recovery.dataset import Case, Task
-from cs329z_hw1.recovery.faults import FaultInjector, ToolError
+from cs329z_hw1.recovery.faults import ErrorType, FaultInjector, ToolError
+from cs329z_hw1.recovery.policies import (
+    BoundedRepair, Decision, Policy, PolicyStop, TypedFeedback, feedback, make_policy, requested_wait,
+)
 from cs329z_hw1.recovery.scenarios import Scenario, scenarios_for
 from cs329z_hw1.types import AgentConfig, LMCallable, ToolCall, ToolResult, ToolSpec
 
@@ -50,6 +53,9 @@ class TrialResult:
     attempts: list[Attempt]
     initial_docs: dict[str, bytes]
     final_docs: dict[str, bytes]
+    policy: Policy | None
+    decisions: list[Decision]
+    stop_reason: str | None
 
     @property
     def fault_triggered(self) -> bool:
@@ -94,23 +100,65 @@ class TrialRegistry(ToolRegistry):
 class TrialSession(AgentSession):
     registry: TrialRegistry
 
+    def __init__(self, *args, policy: Policy | None, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self.policy = policy
+        self.strategy = make_policy(policy) if policy is not None else None
+        self.decisions: list[Decision] = []
+
+    def _execute(self, call: ToolCall) -> bool:
+        # Scheduling metadata belongs to the model reply, never to the tool schema.
+        if isinstance(self.strategy, TypedFeedback) and self.registry.attempts:
+            error = self.registry.attempts[-1].error
+            if error and error.error_type == ErrorType.RATE_LIMIT:
+                try:
+                    seconds = requested_wait(self.context.history[-1].content)
+                except ValueError as exc:
+                    self._record_error(str(exc))
+                    return True
+                self.registry.budget.wait(seconds)
+        if isinstance(self.strategy, BoundedRepair):
+            self.strategy.check_call(call)
+        return super()._execute(call)
+
     def _dispatch(self, call: ToolCall) -> ToolResult:
-        result = super()._dispatch(call)
-        attempt = self.registry.attempts[-1]
-        if attempt.injected and attempt.args != attempt.original_args:
-            # Keep the raw transcript for audit, but the next model turn must see
-            # the same failed arguments as a programmatic retry.
-            entry = self.context.history[-1]
-            if entry.kind != "assistant":
-                raise RuntimeError("Expected the model call immediately before tool dispatch.")
-            entry.content = format_tool_call("", ToolCall(call.name, attempt.args))
-        return result
+        retries = 0
+        while True:
+            result = super()._dispatch(call)
+            attempt = self.registry.attempts[-1]
+            if attempt.error is None:
+                if isinstance(self.strategy, BoundedRepair):
+                    self.strategy.succeeded(call.name)
+                return result
+            # The strategy gets only what a caller can observe, even for F3-F5.
+            failed_call = ToolCall(call.name, deepcopy(attempt.args))
+            if attempt.args != call.args:
+                entry = self.context.history[-1]
+                if entry.kind != "assistant":
+                    raise RuntimeError("Expected the model call immediately before tool dispatch.")
+                entry.content = format_tool_call("", failed_call)
+            if self.strategy is None:
+                return result
+            decision = self.strategy.decide(attempt.number, failed_call, attempt.error, retries)
+            self.decisions.append(decision)
+            if decision.action in ("feedback", "repair"):
+                return ToolResult(result.status, feedback(attempt.error, decision))
+            if decision.action == "stop":
+                raise PolicyStop(decision.reason)
+            if decision.action == "uncertain":
+                raise PolicyStop(decision.reason, uncertain_filename=failed_call.args["filename"])
+            budget = self.registry.budget
+            if budget.tool_calls >= budget.limits.tool_calls:
+                raise BudgetExhausted("tool_budget")
+            budget.wait(decision.wait_seconds)
+            call = failed_call
+            retries += 1
 
 
 class Trial:
     """A single-use agent session. Grading answers are never passed to the session."""
 
-    def __init__(self, task: Task, session: AgentSession, registry: TrialRegistry) -> None:
+    def __init__(self, task: Task, session: TrialSession, registry: TrialRegistry) -> None:
         self.task = task
         self.session = session
         self.registry = registry
@@ -122,15 +170,20 @@ class Trial:
         if self._started:
             raise RuntimeError("Create a new environment for each run.")
         self._started = True
+        stop_reason = None
         try:
             result = self.session.send(self.task.instruction)
             status, text = result.status, result.text
         except BudgetExhausted as exc:
             status, text = str(exc), ""
+        except PolicyStop as exc:
+            status, text, stop_reason = exc.status, exc.text, str(exc)
         return TrialResult(
-            self.task.task_id, self.registry.injector.scenario, status, text, deepcopy(self.session.transcript),
-            deepcopy(self.budget), deepcopy(self.registry.attempts),
-            self.initial_docs, _snapshot(self.registry.docs),
+            task_id=self.task.task_id, scenario=self.registry.injector.scenario,
+            status=status, text=text, transcript=deepcopy(self.session.transcript),
+            budget=deepcopy(self.budget), attempts=deepcopy(self.registry.attempts),
+            initial_docs=self.initial_docs, final_docs=_snapshot(self.registry.docs),
+            policy=self.session.policy, decisions=self.session.decisions.copy(), stop_reason=stop_reason,
         )
 
 
@@ -138,8 +191,11 @@ class Trial:
 def trial_environment(
     case: Case, lm: LMCallable, *, limits: Limits = Limits(), aux_lm: LMCallable | None = None,
     scenario: Scenario | None = None,
+    policy: Policy | str | None = None,
 ) -> Iterator[Trial]:
     """Prepare only this case's input, then clean up even on errors or budget stops."""
+    if policy is not None:
+        policy = Policy(policy)
     if scenario is None:
         scenario = Scenario(case.task.task_id)
     if scenario not in scenarios_for(case.task):
@@ -177,7 +233,7 @@ def trial_environment(
             aux_lm=budget.wrap_model(aux_lm if aux_lm is not None else lm),
         )
         session = TrialSession(
-            budget.wrap_model(lm), specs, config,
+            budget.wrap_model(lm), specs, config, policy=policy,
             registry_factory=lambda tools: TrialRegistry(tools, budget, docs, scenario),
         )
         yield Trial(case.task, session, session.registry)

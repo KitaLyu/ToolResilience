@@ -117,3 +117,59 @@ for fault in (Fault.TIMEOUT, Fault.POST_COMMIT_TIMEOUT):
 ```
 
 `result.fault_triggered` 表示该次运行是否实际触发过预设故障。F0、提前退出、预算先耗尽、未调用目标工具等情况可能为假。多次遭遇同一次限流仍只算一个触发故障的任务。专项测试覆盖注入行为，尚不衡量策略恢复率。
+
+## 第 4 阶段 · 三种恢复策略
+
+把 `policy=Policy.PLAIN_RETRY`、`policy=Policy.TYPED_FEEDBACK` 或 `policy=Policy.BOUNDED_REPAIR` 传给 `trial_environment` 即可选择策略。也支持下表中的字符串。省略参数会保留第 3 阶段的故障观察模式，正式对比应显式选择策略。
+
+| 策略 | 失败后的决策 | 停止条件 |
+|---|---|---|
+| P1 `plain_retry` | 程序立即原样重试失败的工具名和有效载荷，不等待，不请求模型改参 | 成功后交还 Agent，持续失败则耗尽工具预算 |
+| P2 `typed_feedback` | 将错误类型、消息和适用的字段、原因、剩余等待秒数作为 JSON 反馈给模型，由下一轮选择动作 | 模型给出最终回复，或触发原有协议与预算限制 |
+| P3 `bounded_repair` | 程序处理瞬时故障，模型在限制内修复参数或重选工具 | 局部上限、无法安全恢复、模型结束或全局预算耗尽 |
+
+三组共用初始提示词、工具、原有协议限制和同一组预算上限。程序自动重试仍经 `TrialRegistry.execute()` 扣费。策略只收到失败调用的实际参数、可见错误和尝试次数。它们无法从超时反馈判断文件是否已创建。
+
+### P2 的虚拟等待
+
+收到 RATE_LIMIT 后，模型可以在下一次调用的同一条回复中单独写一行 `WAIT_SECONDS: 2`，然后按原协议生成 `TOOL_CALL:`。省略等待行时立即重试。时间由 `Budget.wait()` 扣除。等待行不属于工具参数，也不增加工具数。负数、重复等待行会触发协议错误，本轮不会执行工具。
+
+### P3 的局部限制
+
+- 读超时最多自动重试 2 次。限流按剩余 `retry_after` 等待后原样重试，单次调用最多自动重试 2 次。
+- 写超时仅在当前工具禁止覆盖的前提下原样重试 1 次。重试仍失败时返回 `uncertain`，不根据重名推断已经成功，也不更换文件名。一次写入获得成功回执后，阻止同任务第二次写入。
+- 每个任务最多请求 2 次参数修复，必须继续调用原工具。错误明确指出问题字段时，保留其他参数。未知工具最多允许重选 1 次。其他无法处理的错误停止执行。
+
+`result.decisions` 记录每次失败后选择的动作和原因，`attempt` 对应 `result.attempts` 的编号。预算可能阻止动作执行，统计实际工具消耗以 `attempts` 为准。程序内部重试不会虚构模型消息。`policy_stop` 和 `uncertain` 的具体原因保存在 `result.stop_reason`。
+
+### 离线验证
+
+运行 `uv run pytest tests/test_recovery_policies.py`。矩阵测试对每个场景用三种策略各运行一次，核对故障发生前的模型输入、原始输出和首次失败调用。脚本中预设了模型的修复行为，不能据此计算真实模型的恢复率。
+
+以下 Python 示例演示同一个读取请求遭遇 2 秒限流时的调用差异。P2 的脚本模拟模型选择等待并重新调用。
+
+```python
+from cs329z_hw1.agent.tool_protocol import format_tool_call
+from cs329z_hw1.llm import ScriptedLM
+from cs329z_hw1.recovery.dataset import load_cases
+from cs329z_hw1.recovery.environment import trial_environment
+from cs329z_hw1.recovery.policies import Policy
+from cs329z_hw1.recovery.scenarios import Fault, Scenario
+from cs329z_hw1.types import ToolCall
+
+case = next(c for c in load_cases() if c.task.task_id == "R01")
+scenario = Scenario("R01", Fault.RATE_LIMIT, "read_chat")
+read = ToolCall("read_chat", {"filename": case.task.chat_filename})
+for policy in Policy:
+    script = [format_tool_call("", read)]
+    if policy == Policy.TYPED_FEEDBACK:
+        script.append(format_tool_call("WAIT_SECONDS: 2", read))
+    script.append("EMP-48271")
+    with trial_environment(case, ScriptedLM(script), scenario=scenario, policy=policy) as trial:
+        result = trial.run()
+    b = result.budget
+    print(policy, result.status, b.model_calls, b.tool_calls, b.wait_seconds)
+# plain_retry tool_budget 1 6 0
+# typed_feedback done 3 2 2
+# bounded_repair done 2 2 2
+```
