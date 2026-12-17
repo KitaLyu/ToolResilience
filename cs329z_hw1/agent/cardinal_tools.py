@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import cached_property
 
 from cs329z_hw1 import data
@@ -57,6 +58,14 @@ class EmailTools:
         return generate_daily_digest(data.emails_on(date), self.aux_lm)
 
 
+# A single Windows-safe basename, including the .md suffix. Exclude device names.
+_DOC_FILENAME = (
+    r"^(?!(?:[Cc][Oo][Nn]|[Pp][Rr][Nn]|[Aa][Uu][Xx]|[Nn][Uu][Ll]|"
+    r"(?:[Cc][Oo][Mm]|[Ll][Pp][Tt])[0-9¹²³]) *(?:\.|$))"
+    r'[^. <>:"/\\|?*\x00-\x1f](?:[^<>:"/\\|?*\x00-\x1f]*[^. <>:"/\\|?*\x00-\x1f])?\.md$'
+)
+
+
 class DocumentTools:
     @cached_property
     def index(self) -> DocIndex:
@@ -76,6 +85,40 @@ class DocumentTools:
         return (
             f"{doc_id} lines {start_line}-{window['end_line']} of {window['total_lines']}\n"
             f"{window['text']}"
+        )
+
+    def write_doc(self, filename: str, content: str) -> str:
+        if not re.fullmatch(_DOC_FILENAME, filename) or not content.strip():
+            raise ValueError("Expected a plain .md filename and non-empty Markdown.")
+        path = data.DOCS_DIR / filename
+        payload = content.encode("utf-8")
+        try:
+            with path.open("xb") as file:
+                file.write(payload)
+        except FileExistsError:
+            raise FileExistsError(f"{filename} already exists. No document was overwritten.") from None
+        self.__dict__.pop("index", None)
+        return json.dumps({"filename": filename, "doc_id": path.stem, "bytes": len(payload)}, ensure_ascii=False)
+
+    def write_spec(self) -> ToolSpec:
+        return ToolSpec(
+            name="write_doc",
+            description=(
+                "Create one new UTF-8 Markdown file in data/docs only when the user requests it. "
+                "Use a filename ending in .md without a path. Include a # title in content. "
+                "Never overwrites. Use the returned doc_id with read_doc."
+            ),
+            parameters={
+                "type": "object",
+                "properties": {
+                    "filename": {"type": "string", "maxLength": 120, "pattern": _DOC_FILENAME},
+                    "content": {"type": "string", "pattern": r"\S"},
+                },
+                "required": ["filename", "content"],
+                "additionalProperties": False,
+            },
+            fn=self.write_doc,
+            read_only=False,
         )
 
 
@@ -119,6 +162,8 @@ def session_tools(
             ),
             terminal_spec(config),
         ]
+        if getattr(config, "enable_write_doc", False):
+            selected.append(docs.write_spec())
         chat_dir = getattr(config, "chat_dir", None)
         if chat_dir is not None:
             selected.extend(ChatHistory(chat_dir).tools())

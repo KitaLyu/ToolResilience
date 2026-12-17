@@ -142,6 +142,8 @@ class AgentConfig:
     terminal_timeout: float = 10.0
     # Local chat history is opt-in. Evaluations do not share chat records.
     chat_dir: Optional[Path] = None
+    # Only opt in when the agent may create documents in the local corpus.
+    enable_write_doc: bool = False
 
 
 # ------------------------------------------------------------- retrieval ---

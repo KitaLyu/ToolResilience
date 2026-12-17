@@ -35,7 +35,7 @@ _HELP = """Chat commands
   /help           List available commands.
   /context        Show estimated context tokens used, limit and percentage.
   /mode           Show the current approval mode.
-  /mode confirm   Ask before running terminal commands.
+  /mode confirm   Ask before running terminal commands or creating documents.
   /mode auto      Skip approval prompts. Safety rules still apply.
   exit, quit      End the session and save the conversation."""
 
@@ -54,6 +54,7 @@ def main() -> None:
         user=ConsoleUser(),
         memory_dir=args.memory_dir,
         chat_dir=args.out,
+        enable_write_doc=True,
         aux_lm=LM(tag="chat/aux"),
     )
     lm = LM(tag="chat")
