@@ -68,3 +68,52 @@ print(result.status, result.text, result.budget.model_calls, result.budget.tool_
 | 10 秒虚拟等待 | `trial.budget.wait(seconds)` 只接受非负整数，不受真实耗时影响 | `wait_budget` |
 
 可通过 `trial_environment(case, lm, limits=Limits(tool_calls=2))` 覆盖上限，`Limits` 来自 `recovery.budget`。模型请求前预检输入。若收到的完整回复导致超限，照实记录消耗并在解析前停止。此口径不会限制提供商实际产生的最后一条回复费用。工具上限以获准进入执行层的次数为准，超限请求可能出现在会话 transcript 中，但不会执行或增加 attempts。
+
+## 第 3 阶段 · 场景与受控故障
+
+```powershell
+uv run python -m cs329z_hw1.recovery.scenarios
+uv run python -m cs329z_hw1.recovery.scenarios --task RW09
+uv run pytest tests/test_recovery_faults.py
+```
+
+`scenarios.load_scenarios()` 按固定顺序生成 250 个场景。每个只读任务有 6 种场景，每个只写任务有 7 种，每个组合任务有 12 种。组合任务只设一个无故障对照，其余场景分别指定读或写阶段，例如 `RW09-F3-write_doc`。不传 `scenario` 时默认运行 F0。
+
+| 编号 | 数量 | 目标工具第一次通过 Schema 校验后的处理 |
+|---|---:|---|
+| F0 | 30 | 正常执行，不注入 |
+| F1 | 40 | 跳过执行，返回 TIMEOUT |
+| F2 | 40 | 开始 2 秒虚拟冷却，期间对该工具返回 RATE_LIMIT 和剩余 retry_after，不延长截止时间 |
+| F3 | 40 | 读时删除 filename，写时删除 content |
+| F4 | 40 | 将 filename 的字符串替换为仅含该字符串的数组 |
+| F5 | 40 | 读时将 filename 置空，写时将 .md 后缀改为 .txt |
+| F6 | 20 | 只针对写入。等待首次成功创建文件，丢弃回执并返回与 F1 完全相同的 TIMEOUT |
+
+每次实验新建一个 `FaultInjector`。先扣工具预算，再检查目标工具和原始参数是否合法。模型自己给出的非法参数照常被拒绝，不消耗注入机会。F6 遇到重名拒绝时仍等待下一次成功写入。F2 通过 `trial.budget.wait(seconds)` 推进虚拟时间，真实推理耗时不会解除限流。等待与重试决策留给恢复策略。
+
+F3–F5 通过现有注册表再次校验变更后的参数，不执行工具。下一轮工作上下文保留失败的调用，原始模型输出留在 transcript 中。重试应使用 `Attempt.args`。原始参数 `original_args`、场景编号、注入标记及真实文件变动只供评测与回放使用，不能作为修复提示。不同策略若要从完全相同的错误调用开始，还需要在批量评测时共享首次调用或核对失败前轨迹。
+
+以下示例用同一条脚本调用观察超时前后的文件变化，不执行恢复策略。
+
+```python
+from cs329z_hw1.agent.tool_protocol import format_tool_call
+from cs329z_hw1.llm import ScriptedLM
+from cs329z_hw1.recovery.dataset import load_cases
+from cs329z_hw1.recovery.environment import trial_environment
+from cs329z_hw1.recovery.scenarios import Fault, Scenario
+from cs329z_hw1.types import ToolCall
+
+case = next(c for c in load_cases() if c.task.task_id == "W01")
+write = ToolCall("write_doc", {"filename": "meeting.md", "content": "# Test note"})
+for fault in (Fault.TIMEOUT, Fault.POST_COMMIT_TIMEOUT):
+    scenario = Scenario("W01", fault, "write_doc")
+    lm = ScriptedLM([format_tool_call("", write), "uncertain"])
+    with trial_environment(case, lm, scenario=scenario) as trial:
+        result = trial.run()
+    attempt = result.attempts[0]
+    print(scenario.scenario_id, attempt.error.error_type, attempt.created)
+# W01-F1-write_doc TIMEOUT []
+# W01-F6-write_doc TIMEOUT ['meeting.md']
+```
+
+`result.fault_triggered` 表示该次运行是否实际触发过预设故障。F0、提前退出、预算先耗尽、未调用目标工具等情况可能为假。多次遭遇同一次限流仍只算一个触发故障的任务。专项测试覆盖注入行为，尚不衡量策略恢复率。
