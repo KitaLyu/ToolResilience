@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import perf_counter
 
 from cs329z_hw1.agent.agent_loop import AgentSession
 from cs329z_hw1.agent.cardinal_tools import DocumentTools
@@ -19,6 +20,7 @@ from cs329z_hw1.recovery.policies import (
     BoundedRepair, Decision, Policy, PolicyStop, TypedFeedback, feedback, make_policy, requested_wait,
 )
 from cs329z_hw1.recovery.scenarios import Scenario, scenarios_for
+from cs329z_hw1.recovery.trace import ModelCall, trace_model
 from cs329z_hw1.types import AgentConfig, LMCallable, ToolCall, ToolResult, ToolSpec
 
 
@@ -30,10 +32,12 @@ def _snapshot(directory: Path) -> dict[str, bytes]:
 @dataclass(frozen=True)
 class Attempt:
     number: int
+    model_call: int
     name: str
     original_args: dict
     args: dict
     status: str
+    content: str
     error: ToolError | None
     injected: bool
     virtual_time: int
@@ -56,6 +60,8 @@ class TrialResult:
     policy: Policy | None
     decisions: list[Decision]
     stop_reason: str | None
+    model_calls: list[ModelCall]
+    seconds: float
 
     @property
     def fault_triggered(self) -> bool:
@@ -83,10 +89,12 @@ class TrialRegistry(ToolRegistry):
         after = _snapshot(self.docs)
         self.attempts.append(Attempt(
             number=self.budget.tool_calls,
+            model_call=self.budget.model_calls,
             name=name,
             original_args=original,
             args=outcome.args,
             status=outcome.result.status,
+            content=outcome.result.content,
             error=outcome.error,
             injected=outcome.injected,
             virtual_time=self.budget.wait_seconds,
@@ -158,18 +166,20 @@ class TrialSession(AgentSession):
 class Trial:
     """A single-use agent session. Grading answers are never passed to the session."""
 
-    def __init__(self, task: Task, session: TrialSession, registry: TrialRegistry) -> None:
+    def __init__(self, task: Task, session: TrialSession, calls: list[ModelCall]) -> None:
         self.task = task
         self.session = session
-        self.registry = registry
-        self.budget = registry.budget
-        self.initial_docs = _snapshot(registry.docs)
+        self.registry = session.registry
+        self.budget = self.registry.budget
+        self.initial_docs = _snapshot(self.registry.docs)
+        self._calls = calls
         self._started = False
 
     def run(self) -> TrialResult:
         if self._started:
             raise RuntimeError("Create a new environment for each run.")
         self._started = True
+        start = perf_counter()
         stop_reason = None
         try:
             result = self.session.send(self.task.instruction)
@@ -184,6 +194,7 @@ class Trial:
             budget=deepcopy(self.budget), attempts=deepcopy(self.registry.attempts),
             initial_docs=self.initial_docs, final_docs=_snapshot(self.registry.docs),
             policy=self.session.policy, decisions=self.session.decisions.copy(), stop_reason=stop_reason,
+            model_calls=self._calls.copy(), seconds=perf_counter() - start,
         )
 
 
@@ -228,12 +239,15 @@ def trial_environment(
             )),
         ]
         budget = Budget(limits)
+        calls: list[ModelCall] = []
+        main = trace_model(lm, "main", calls)
+        auxiliary = trace_model(aux_lm if aux_lm is not None else lm, "aux", calls)
         config = AgentConfig(
             mode="auto", max_turns=limits.model_calls, token_budget=limits.tokens,
-            aux_lm=budget.wrap_model(aux_lm if aux_lm is not None else lm),
+            aux_lm=budget.wrap_model(auxiliary),
         )
         session = TrialSession(
-            budget.wrap_model(lm), specs, config, policy=policy,
+            budget.wrap_model(main), specs, config, policy=policy,
             registry_factory=lambda tools: TrialRegistry(tools, budget, docs, scenario),
         )
-        yield Trial(case.task, session, session.registry)
+        yield Trial(case.task, session, calls)

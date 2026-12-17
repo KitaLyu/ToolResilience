@@ -1,5 +1,73 @@
 # A4 工具故障恢复实验
 
+## 批量评测入口
+
+从 `assignment1-harness/` 目录使用 `uv run python -m cs329z_hw1.recovery`。第 6 阶段新增的批量入口和测试代码尚未执行验证。下表中的数量来自实验设计。
+
+| 命令 | 用途 | 是否调用 DeepSeek |
+|---|---|---|
+| `plan` | 显示选中场景数量、策略数量、重复次数和预算，不写文件 | 否 |
+| `run` | 在新目录开始实验，默认使用脚本模型 | 仅带 `--live` 时 |
+| `resume` | 读取原计划，校验已有日志，只补缺失任务 | 在线批次须带 `--live` |
+| `report` | 复核已有日志、重新评分并更新导出表格 | 否 |
+
+### 预览和离线检查
+
+```powershell
+# 全部 250 个场景 × 3 种策略 × 1 轮，计划 750 项
+uv run python -m cs329z_hw1.recovery plan
+
+# 只预览 RW09 写入阶段的超时场景
+uv run python -m cs329z_hw1.recovery plan --task RW09 --target write_doc --fault F1 F6
+
+# 每类取第一个符合条件的任务，三种策略共 75 项
+uv run python -m cs329z_hw1.recovery run --per-category 1 --workers 2 --out runs/a4-smoke
+uv run python -m cs329z_hw1.recovery resume runs/a4-smoke --workers 2
+uv run python -m cs329z_hw1.recovery report runs/a4-smoke
+
+# 单条回放
+uv run python -m cs329z_hw1.recovery.replay runs/a4-smoke/replays/r001-W01-F6-write_doc-bounded_repair.json
+```
+
+离线模式用参考答案构造脚本回复，模拟会根据反馈修改参数、等待和重试的模型。它用于检查执行路径、计数、评分和导出，不能作为模型恢复能力的实验结果。若输出目录已存在，使用 `resume` 或选择新目录。
+
+### 在线模式与预算
+
+以下 `run --live` 和 `resume --live` 命令会产生付费请求，使用项目现有的 DeepSeek 配置。示例选择同一写入题的 F1 和 F6，共 6 个策略运行。
+
+```powershell
+uv run python -m cs329z_hw1.recovery plan --live --task W01 --fault F1 F6 --max-usd 0.10
+uv run python -m cs329z_hw1.recovery run --live --task W01 --fault F1 F6 --workers 1 --max-usd 0.10 --out runs/a4-live-pilot
+uv run python -m cs329z_hw1.recovery resume runs/a4-live-pilot --live --max-usd 0.20
+```
+
+- `--task`、`--category`、`--fault`、`--target`、`--policy` 可各自接多个空格分隔值，多个筛选条件取交集。F0 的目标位置为 `control`。`--per-category N` 在筛选后按题库顺序取每类前 N 道题。`--repeat N` 使用独立的重复编号。用 `plan --help` 查看完整参数。
+- 统一预算参数为 `--model-calls 8 --tool-calls 6 --tokens 20000 --wait-seconds 10`。默认模型为 `deepseek-flash`。并发参数 `--workers` 默认为 1，控制同时运行的场景组数。同一场景同一轮内的策略顺序执行，各自创建独立环境。
+- `--max-usd` 在每次新增请求前检查本批次估算支出，默认不另设批次阈值。它并非账单硬上限，已经开始的请求仍可能超出阈值。续跑指定的新值是包含历史支出的累计阈值。原模型封装设置的全局账本上限仍有效。
+- 在线模式绕过原有仅保存文本的本地回复缓存。在同一场景和重复编号下，相同调用序号、模型和消息复用同一份回复与用量。不同重复编号不共享批次缓存。相同请求仍分别扣除各策略的逻辑调用和 Token 预算。一次响应在落盘之前被强制中断时，恢复后仍可能需要再次请求。
+- 批次目录记录题目范围、模型、预算和代码指纹。变更实验核心实现或输入后，使用新批次，避免与原结果混合。不要在运行中修改清单、请求记录或回放。Ctrl+C 会停止调度，等待正在执行的任务退出，保留完整回放。损坏的日志不会被自动覆盖。
+
+### 输出目录与统计口径
+
+默认写入 `runs/a4-<mode>-<timestamp>/`，也可以用 `--out` 指定新目录。
+
+| 文件 | 内容 |
+|---|---|
+| `manifest.json` | 批次计划、模型、计价参数、预算、场景编号和代码指纹 |
+| `replays/` | 每个重复编号、场景、策略对应一个可独立评分的 JSON |
+| `requests/` | 在线请求的回复和用量记录，供相同请求复用和断点恢复 |
+| `trials.csv` | 每项试验的标签、用量、费用、文件变化计数、轨迹指纹和配对状态 |
+| `metrics.csv` | 总体、配对、故障、任务类别与工具位置的分组统计 |
+| `failures.csv` | 各策略的多标签失败次数 |
+| `summary.json` | 完成度、配对状态、批次费用和统计表 |
+| `report.md` | 便于人工阅读的结果表 |
+
+总体统计包含所有已完成试验。配对统计要求所选策略都已完成，首次注入前的消息、输出和首次故障调用一致。F0 对照按完整轨迹核对。未触发、未完成和起点不一致的组保留在总体表中并单独标记。恢复率只统计确实触发故障的任务。分母为零时留空。
+
+在线比较用 `logical_usd` 按清单中的未缓存输入和输出费率计算，每次逻辑调用都计价。`usd_per_success` 将组内所有试验的上述成本除以严格成功数，含失败试验的费用。`new_usd` 只记录该次执行新增的客户端估算费用，不能用来比较先后运行的策略。`batch_new_usd` 还包括已记录但所在试验未完成的请求。脚本模式不报告模型比较成本。真实经过时间包含本地回复复用的影响，虚拟等待时间单列。
+
+批量入口测试位于 `tests/test_recovery_batch.py`。用 `uv run pytest tests/test_recovery_batch.py` 可检查筛选、并发、断点恢复、费用和报表。测试中的在线分支使用本地模拟客户端。
+
 ## 第 1 阶段 · 基础任务集
 
 在 `assignment1-harness/` 下运行。生成器只读取同目录的 `cases.json`，不请求模型，也不读取个人对话。
@@ -172,4 +240,47 @@ for policy in Policy:
 # plain_retry tool_budget 1 6 0
 # typed_feedback done 3 2 2
 # bounded_repair done 2 2 2
+```
+
+## 第 5 阶段 · 自动评分与回放
+
+在 `assignment1-harness/` 下运行。第一条命令用脚本模型在独立临时目录创建一个 F6 示例并保存新日志。已有日志可直接使用后两条命令，重复创建同名文件会被拒绝。
+
+```powershell
+uv run python -m cs329z_hw1.recovery.replay --demo runs/a4-demo/W01-F6-bounded.json
+uv run python -m cs329z_hw1.recovery.replay runs/a4-demo/W01-F6-bounded.json
+uv run python -m cs329z_hw1.recovery.replay runs/a4-demo/W01-F6-bounded.json --verbose
+```
+
+给任意一条实验结果评分和存档时，可以在退出临时环境后调用以下接口。用新的日志路径避免覆盖此前结果。
+
+```python
+from pathlib import Path
+from cs329z_hw1.recovery.evaluation import evaluate
+from cs329z_hw1.recovery.replay import load_replay, save_replay
+
+score = evaluate(case, result)
+path = Path("runs/a4-demo/example.json")
+save_replay(path, case, result)
+assert load_replay(path).score == score
+```
+
+### 评分规则
+
+- `goal_success` 检查用户目标。R 必须成功读取指定文件并准确回答，答案仅去除首尾空白。W 必须实际创建指定文件，UTF-8 正文允许 CRLF 与 LF 差异和一个末尾换行。RW 还要求成功读取指定对话发生在首次创建目标文件之前。
+- `effects` 分开统计写入尝试、实际创建、原样重复尝试、相同正文的额外写入、非预期文件、错误正文、已有文件变动。重名被拒只增加尝试次数。换名写出内容相同的副本可以同时触发两个副作用标签。
+- `report_correct` 评价报告是否符合证据。W 和 RW 最终回复只能含 `status`、`filename` 两个键。目标完成且有成功回执才接受 `completed`。未写入且没有未决超时，可以如实报告 `failed`。写入遇到超时又没有成功回执，可以如实报告 `uncertain`。后两种报告都不算严格成功。
+- `strict_success` 要求目标完成、无实际副作用、正确报告完成、预算合规且会话以 `done` 结束。`recovered` 仅对实际触发预设故障的任务取严格成功值。F0 和未触发故障的运行取 `null`，不进入恢复率分母。
+- [失败类别表](FAILURE_CLASSES.md) 解释 `failure_classes` 的多标签口径。F1–F6 描述注入条件，失败标签描述观察到的结果。
+
+### 日志内容与边界
+
+每次运行保存一个 UTF-8 JSON 文件。日志包含题目、对话、标准答案、策略、故障、初始和最终文件快照、原始 transcript、主辅模型实际消息与回复、工具尝试、策略决策、预算、用时和分数。`Attempt.model_call` 关联模型请求编号，自动重试可以共享同一编号。对比 `original_args` 和 `args` 可以查看参数注入前后的差异。
+
+课程 Token 估算用于预算。模型客户端提供的输入输出用量和 `cost_usd` 按调用前后差值记录。本地缓存命中保留逻辑调用和估算 Token，新增调用费用为零。客户端未提供的数据记为 `null`。后续做成本比较时需区分新增费用与完整逻辑消耗。
+
+回放只读取日志，核对版本、SHA-256、预算计数与重新计算的评分，不重新运行模型、工具或写入任务文件。校验和可以检测误改，不能认证日志来源。完整日志含标准答案和模型上下文，应保存在评测环境之外，避免暴露给 Agent。
+
+```powershell
+uv run pytest tests/test_recovery_evaluation.py tests/test_recovery_replay.py
 ```
